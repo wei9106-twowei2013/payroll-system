@@ -316,7 +316,7 @@ table.pt.trip th:nth-child(1){width:60px}table.pt.trip th:nth-child(4),table.pt.
 </section>
 <div class="wrap" id="appView" hidden>
   <header class="top">
-    <div class="brand"><h1>圖威薪資</h1><small>依勞動基準法計算・版本 2026-12-05</small></div>
+    <div class="brand"><h1>圖威薪資</h1><small>依勞動基準法計算・版本 2026-12-05b</small></div>
     <div class="month" aria-label="薪資月份">
       <button type="button" data-act="mprev" aria-label="上個月">‹</button>
       <b id="mlabel" class="num">—</b>
@@ -580,6 +580,7 @@ const PAYCALC = (() => {
           if (tin != null && !day.field && !(lv && lvH < 8)) r.late += Math.max(0, tin - (si.s + (+S.grace || 0)));
           if (tout != null && !day.field && !lv && toMin(day.os) == null && tout < si.e) r.late += si.e - tout;
         }
+        if (emp.noLate) r.late = 0;   // 在家工作：不計遲到早退，以請假處理
         lateMin += r.late;
         if (tin == null && !lv && !day.field) r.warn.push('無打卡紀錄，請填假別');
         if (emp.mealMode === 'field') { if (day.field && !day.meal && lvH < 8) mealDays++; }
@@ -637,12 +638,13 @@ const PAYCALC = (() => {
     const attGone = lateOver && S.lateKillsAtt !== false;
     const attGoneRemark = `遲到早退 ${lateMin} 分鐘，超過 ${lateFree} 分鐘，本月無全勤`;
     const O = (key, auto) => (ovr[key] && ovr[key].amount != null && ovr[key].amount !== '') ? +ovr[key].amount : auto;
-    const R_ = (key, auto) => (ovr[key] && ovr[key].remark != null && ovr[key].remark !== '') ? ovr[key].remark : auto;
+    const R_ = (key, auto) => (ovr[key] && ovr[key].remark != null) ? ovr[key].remark : auto;   // 備註可改成空白
 
     // 應支：固定項目（可覆寫）
     const earnings = [];
     (emp.items || []).forEach(i => {
       const key = 'i:' + i.label;
+      if (i.kind === 'attendance' && !(+i.amount) && !ovr[key]) return;   // 沒有全勤獎金的員工不列這一項
       let auto = +i.amount || 0, remark = '';
       if (i.kind === 'attendance') {
         if (attGone) { auto = 0; remark = attGoneRemark; }
@@ -1345,8 +1347,8 @@ function adjList(side, title, list, quick) {
       <span class="lbl">${esc(x.label)}${x.kind === 'attendance' ? '<em>全勤</em>' : ''}</span>
       <span class="auto num">${money(x.auto)}</span>
       <input class="fi num" type="text" inputmode="numeric" value="${x.overridden ? esc(x.amount) : ''}" placeholder="輸入金額" title="空白＝用系統金額 ${money(x.auto)}" data-f="ovr" data-key="${esc(x.key)}" data-k="amount" aria-label="${esc(x.label)} 本月金額">
-      <input class="fi" type="text" value="${x.remark !== x.autoRemark ? esc(x.remark) : ''}" placeholder="${esc(x.autoRemark || '備註')}" data-f="ovr" data-key="${esc(x.key)}" data-k="remark" aria-label="${esc(x.label)} 備註">
-      ${x.overridden || x.remark !== x.autoRemark ? `<button type="button" class="btn ghost small" data-act="resetovr" data-key="${esc(x.key)}" title="還原為系統金額" aria-label="還原">↺</button>` : '<span></span>'}
+      <input class="fi" type="text" value="${esc(x.remark)}" placeholder="${x.autoRemark && x.remark === '' ? '已清空，按 ↺ 還原' : '備註'}" data-f="ovr" data-key="${esc(x.key)}" data-k="remark" data-auto="${esc(x.autoRemark || '')}" aria-label="${esc(x.label)} 備註" title="可直接修改或刪除，只影響這個月">
+      ${x.overridden || x.remark !== x.autoRemark ? `<button type="button" class="btn ghost small" data-act="resetovr" data-key="${esc(x.key)}" title="還原為系統金額與備註" aria-label="還原">↺</button>` : '<span></span>'}
     </div>`).join('')}
     ${ext.map(x => `<div class="xrow ext">
       <input class="fi" type="text" value="${esc(x.label)}" data-f="extra" data-kind="${kind}" data-i="${x.idx}" data-k="label" aria-label="項目名稱">
@@ -1453,7 +1455,9 @@ function viewEmp() {
         ${emp.mealMode === 'daily' || emp.mealMode === 'field' ? `<label>${emp.mealMode === 'field' ? '每外勤日餐費（元）' : '每出勤日餐費（元）'}<input class="fi num" type="text" inputmode="numeric" value="${esc(emp.mealPerDay ?? '')}" placeholder="空白＝公司預設 ${st.settings.mealPerDay}" data-f="emp" data-k="mealPerDay"></label>` : ''}
         ${emp.mealMode === 'fixed' ? `<label>每月餐費（元）<input class="fi num" type="text" inputmode="numeric" value="${esc(emp.mealFixed || 0)}" data-f="emp" data-k="mealFixed"></label>` : ''}
         <label class="chk"><input type="checkbox" ${emp.active !== false ? 'checked' : ''} data-f="emp" data-k="active">在職</label>
-      </div></section>
+        <label class="chk"><input type="checkbox" ${emp.noLate ? 'checked' : ''} data-f="emp" data-k="noLate">在家工作：不計遲到早退（以請假處理）</label>
+      </div>
+      ${emp.noLate ? '<p class="hint" style="margin-top:8px">這位員工不計算遲到早退，也不會因此扣薪或取消全勤；時數不足請在每日出勤表填假別。</p>' : ''}</section>
     <section class="panel"><div class="ph"><h2>上班時間</h2></div>
       <div class="seg" role="radiogroup" aria-label="班表">
         <label><input type="radio" name="smode" value="company" ${emp.schedMode !== 'custom' ? 'checked' : ''} data-f="emp" data-k="schedMode">依公司班表</label>
@@ -1856,7 +1860,7 @@ document.addEventListener('change', e => {
     const emp = st.emps[st.sel]; const rec = ensureRec(emp.id, st.month); rec.ovr = rec.ovr || {};
     const key = el.dataset.key; const o = rec.ovr[key] = rec.ovr[key] || {};
     if (el.dataset.k === 'amount') { if (String(val).trim() === '') delete o.amount; else { const n = toInt(val); if (n === null) { toast('金額請填數字'); render(); return; } o.amount = n; } }
-    else { if (String(val).trim()) o.remark = val.trim(); else delete o.remark; }
+    else { const v = String(val).trim(); if (v === (el.dataset.auto || '')) delete o.remark; else o.remark = v; }
     if (!Object.keys(o).length) delete rec.ovr[key];
     save(recPath(emp));
   } else if (f === 'extra') {
