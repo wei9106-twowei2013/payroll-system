@@ -316,7 +316,7 @@ table.pt.trip th:nth-child(1){width:60px}table.pt.trip th:nth-child(4),table.pt.
 </section>
 <div class="wrap" id="appView" hidden>
   <header class="top">
-    <div class="brand"><h1>圖威薪資</h1><small>依勞動基準法計算・版本 2026-12-05b</small></div>
+    <div class="brand"><h1>圖威薪資</h1><small>依勞動基準法計算・版本 2026-12-05c</small></div>
     <div class="month" aria-label="薪資月份">
       <button type="button" data-act="mprev" aria-label="上個月">‹</button>
       <b id="mlabel" class="num">—</b>
@@ -1252,7 +1252,7 @@ function viewPay() {
     return `<div class="suggest"><span>本月打卡表最常見的時段是 <b>${esc(lbl)}</b>，和目前班表 ${esc(P.schedLabel(v))} 不同，遲到早退會依班表計算。</span><button type="button" class="btn small primary" data-act="applytyp">套用為 ${+st.month.slice(5)}/1 起的個人班表</button></div>`; })()}
   <section class="panel">
     <div class="ph"><h2>每日出勤<small>${rec ? '可直接修改，離開欄位即重新計算' : '本月尚無紀錄，可匯入打卡表或直接填寫'}</small></h2>
-      <div class="acts"><button type="button" class="btn small" data-act="fillstd">空白工作日填入班表</button><button type="button" class="btn small" data-act="import">匯入打卡表</button></div></div>
+      <div class="acts"><button type="button" class="btn small" data-act="fillstd">空白工作日填入班表</button><button type="button" class="btn small" data-act="import">匯入打卡表</button>${rec ? `<button type="button" class="btn small ${st.del === 'delmonth' ? 'danger' : ''}" data-act="delmonth" title="刪除這位員工這個月的出勤、加扣項與備註">${st.del === 'delmonth' ? '再按一次確認刪除本月紀錄' : '刪除本月紀錄'}</button>` : ''}</div></div>
     <div class="drop" id="drop" hidden></div>
     <div class="tscroll">${dayTable(emp, rec, r)}</div>
     ${rec && rec.format === 'home' ? '<p class="hint" style="margin-top:6px">本月是在家版打卡表：依每天實際的上班、午休、外出、下班時間計算工時；加班以表上的加班開始／結束為準。滑鼠移到 ⓘ 可看當天的午休、外出與出差。</p>' : ''}
@@ -1825,6 +1825,12 @@ document.addEventListener('click', e => {
     const emp = st.emps[st.sel]; if (st.del !== emp.id) { st.del = emp.id; render(); return; }
     Object.keys(st.months).filter(k => k.startsWith(emp.id + '__')).forEach(k => { delete st.months[k]; removeDoc('months/' + k); });
     delete st.emps[emp.id]; removeDoc('employees/' + emp.id); st.del = null; st.sel = null; pickDefaults(); render(); toast(`已刪除 ${emp.name}`);
+  }
+  else if (a === 'delmonth') {
+    const emp = st.emps[st.sel]; const key = recKey(emp.id, st.month); const rec = st.months[key]; if (!rec) return;
+    if (rec.lock) { toast('這個月已鎖定，請先解除鎖定再刪除'); return; }
+    if (st.del !== 'delmonth') { st.del = 'delmonth'; render(); return; }
+    delete st.months[key]; removeDoc('months/' + key); st.del = null; render(); toast(`已刪除 ${emp.name} ${roc(st.month)} 的薪資紀錄`);
   }
   else if (a === 'lockm') { const emp = st.emps[st.sel]; if (lockMonth(emp, st.month)) { render(); toast(`已鎖定 ${emp.name} ${roc(st.month)}`); } }
   else if (a === 'unlockm') { const emp = st.emps[st.sel]; if (st.del !== 'unlock') { st.del = 'unlock'; render(); return; } const rec = getRec(emp.id, st.month); delete rec.lock; st.del = null; save(recPath(emp)); render(); toast('已解除鎖定，改用目前的設定計算'); }
