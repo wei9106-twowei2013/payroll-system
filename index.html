@@ -289,6 +289,17 @@ table.pt.trip th:nth-child(1){width:60px}table.pt.trip th:nth-child(4),table.pt.
 .wkd{display:flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:var(--r);padding:4px 10px;cursor:pointer;font-size:13.5px}
 .wkd.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
 .wkd input{margin:0}
+.tsel{width:100%;border-radius:999px;padding:1px 4px;font-size:11.5px;cursor:pointer;appearance:none;-webkit-appearance:none;text-align:center;border:1px solid transparent}
+.tsel.work{background:transparent;color:var(--muted)}
+.tsel:hover{border-color:var(--line)}
+.tsel.swapped{outline:1.5px dashed var(--warn);outline-offset:-1px}
+.sv-row.co .co-txt{grid-column:2 / span 5;color:var(--muted);font-size:13px;align-self:center}
+.sched.ext .sv-row.co .co-txt{grid-column:2 / span 9}
+.sv-co{display:inline-flex;align-items:center;gap:5px;margin-left:12px;font-size:12.5px;color:var(--ink)}
+.lockbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 14px;border-radius:var(--r);background:var(--sunk);border:1px solid var(--line);margin-bottom:14px;font-size:13.5px}
+.lockbar b{color:var(--ink)}
+.lockbar .drift{color:var(--warn)}
+.chip.lock{background:var(--sunk);color:var(--ink);border:1px solid var(--line)}
 @media (prefers-reduced-motion:no-preference){.who,.btn{transition:background .15s,border-color .15s}}
 </style>
 </head>
@@ -305,7 +316,7 @@ table.pt.trip th:nth-child(1){width:60px}table.pt.trip th:nth-child(4),table.pt.
 </section>
 <div class="wrap" id="appView" hidden>
   <header class="top">
-    <div class="brand"><h1>圖威薪資</h1><small>依勞動基準法計算・版本 2026-11-07d</small></div>
+    <div class="brand"><h1>圖威薪資</h1><small>依勞動基準法計算・版本 2026-12-05</small></div>
     <div class="month" aria-label="薪資月份">
       <button type="button" data-act="mprev" aria-label="上個月">‹</button>
       <b id="mlabel" class="num">—</b>
@@ -442,6 +453,7 @@ const PAYCALC = (() => {
   const schedFor = (emp, date, S) => {
     const list = [...schedList(emp, S)].sort((a, b) => a.from.localeCompare(b.from));
     let v = list[0]; for (const x of list) if (x.from <= date) v = x;
+    if (v && v.company && emp) return schedFor(null, date, S);   // 個人班表中「這段期間改用公司班表」
     return v;
   };
   const schedLabel = v => schedInfo(v).segs.map(([, a, b]) => `${fmtMin(a)}–${fmtMin(b)}`).join('、');
@@ -530,6 +542,7 @@ const PAYCALC = (() => {
     const days = (rec && rec.days) || {};
     const ovr = (rec && rec.ovr) || {};
     const actual = !!(rec && rec.format === 'home');
+    const swaps = [];
     const wk = weekOf(emp);
     const rows = []; const flags = [];
     let workdays = 0, mealDays = 0, lateMin = 0, unpaidH = 0, halfH = 0, attH = 0, sickH = 0, compMin = 0, capMin = 0, excessMin = 0;
@@ -537,9 +550,11 @@ const PAYCALC = (() => {
     const leaveList = {}; const usedScheds = new Map();
 
     for (const d of daysOfMonth(month)) {
-      const day = days[d] || {}; const type = dayType(d, holMap, wk);
+      const day = days[d] || {}; const autoType = dayType(d, holMap, wk);
+      const type = (day.swap === 'work' || day.swap === 'rest') && day.swap !== autoType ? day.swap : autoType;
+      if (type !== autoType) swaps.push([d, autoType, type]);
       const v = schedFor(emp, d, S); const si = schedInfo(v);
-      const r = { d, type, hol: holMap[d] || '', day, ot: 0, excess: 0, late: 0, mult: 0, dayPay: false, warn: [], sched: v };
+      const r = { d, type, autoType, hol: holMap[d] || '', day, ot: 0, excess: 0, late: 0, mult: 0, dayPay: false, warn: [], sched: v };
       const lv = day.leave && LEAVES[day.leave] ? day.leave : '';
       const lvH = lv ? (+day.leaveH || 8) : 0;
       if (lv) { (leaveList[lv] = leaveList[lv] || []).push(+d.slice(5, 7) + '/' + +d.slice(8) + (lvH !== 8 ? `(${lvH}h)` : '')); }
@@ -688,6 +703,12 @@ const PAYCALC = (() => {
     ((rec && rec.deducts) || []).forEach((x, idx) => deductions.push({ key: 'd' + idx, idx, label: x.label, amount: +x.amount || 0, remark: x.remark || '', extra: true }));
 
     if (emp.week) weekWarn(wk).forEach(w => flags.push(`每週工作日設定：${w}`));
+    if (swaps.length) {
+      const nm = { work: '工作日', rest: '休息日', regular: '例假日', holiday: '國定假日' };
+      flags.push(`依勞資協議調移：${swaps.map(([d, a, b]) => `${+d.slice(5, 7)}/${+d.slice(8)} ${nm[a]}→${nm[b]}`).join('、')}`);
+      const toW = swaps.filter(x => x[2] === 'work').length, toR = swaps.filter(x => x[2] === 'rest').length;
+      if (toW !== toR) flags.push(`調為工作日 ${toW} 天、調為休息日 ${toR} 天，天數不對等，請確認`);
+    }
     if (capMin > (+S.otCap || 46) * 60) flags.push(`本月延長工時 ${dur(capMin)}，超過每月 ${S.otCap} 小時上限（§32）`);
     usedScheds.forEach(v => schedInfo(v).warn.forEach(w => flags.push(`班表 ${schedLabel(v)}：${w}`)));
     const noPunch = rows.filter(r => r.warn.includes('無打卡紀錄，請填假別')).map(r => `${+r.d.slice(5, 7)}/${+r.d.slice(8)}`);
@@ -707,7 +728,7 @@ const PAYCALC = (() => {
     if (!I.auto && I.health < sug.health) flags.push(`健保投保 ${I.health.toLocaleString()} 低於月薪對應級距 ${sug.health.toLocaleString()}`);
     const overrides = [...earnings, ...deductions].filter(x => x.overridden).length;
 
-    return { week: wk, trip, ins: I, lateOver, attGone, lateFree, mealPer, rows, R, dayWage, base, otPay, otAuto, otMin, compMin, capMin, excessMin, lateMin, mealDays, mealAmt, earnings, deductions, gross, ded, net: gross - ded, flags, employer, sug, workdays, scheds: [...usedScheds.values()], overrides };
+    return { swaps, week: wk, trip, ins: I, lateOver, attGone, lateFree, mealPer, rows, R, dayWage, base, otPay, otAuto, otMin, compMin, capMin, excessMin, lateMin, mealDays, mealAmt, earnings, deductions, gross, ded, net: gross - ded, flags, employer, sug, workdays, scheds: [...usedScheds.values()], overrides };
   }
 
   /* 請假判斷：假別＋時數（支援「四小時」「半天」「1天」），照顧小孩視為家庭照顧假 */
@@ -1134,7 +1155,16 @@ function normTime(v) {
   return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
 }
 function normMin(v) { v = String(v || '').trim(); if (!v) return 0; if (/^\d+:\d{1,2}$/.test(v)) { const [h, m] = v.split(':').map(Number); return h * 60 + m; } const n = parseFloat(v); return isNaN(n) ? null : Math.round(n); }
-const calc = (emp, m) => P.computeMonth(emp, m, getRec(emp.id, m), st.settings);
+/* 已鎖定的月份用鎖定當時的員工資料與規則設定計算，之後改任何設定都不影響 */
+const calc = (emp, m) => { const rec = getRec(emp.id, m); return rec && rec.lock ? P.computeMonth(rec.lock.emp, m, rec, rec.lock.settings) : P.computeMonth(emp, m, rec, st.settings); };
+const calcLive = (emp, m) => P.computeMonth(emp, m, getRec(emp.id, m), st.settings);
+const isLocked = (emp, m) => !!(emp && (getRec(emp.id, m) || {}).lock);
+function lockMonth(emp, m) {
+  const rec = getRec(emp.id, m); if (!rec || rec.lock) return false;
+  const r = calcLive(emp, m);
+  rec.lock = { at: new Date().toISOString(), by: (auth.currentUser && auth.currentUser.email) || '', emp: clone(emp), settings: clone(st.settings), gross: r.gross, ded: r.ded, net: r.net };
+  save('months/' + recKey(emp.id, m)); return true;
+}
 
 /* ---------- 畫面 ---------- */
 function render() {
@@ -1144,6 +1174,7 @@ function render() {
   const main = $('#main');
   if (!st.ready) return;
   main.innerHTML = st.tab === 'sum' ? viewSum() : st.tab === 'emp' ? viewEmp() : st.tab === 'set' ? viewSet() : viewPay();
+  if (st.tab === 'pay' && isLocked(st.emps[st.sel], st.month) && !isPT(st.emps[st.sel])) main.querySelectorAll('.panel input, .panel select, .panel textarea, .panel button:not([data-keep])').forEach(el => { el.disabled = true; });
   restoreFocus(keep);
 }
 function captureFocus() { const a = document.activeElement; if (!a || !a.dataset || !a.dataset.f) return null; return { sel: Object.entries(a.dataset).map(([k, v]) => `[data-${k.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}="${CSS.escape(v)}"]`).join('') }; }
@@ -1206,8 +1237,12 @@ function viewPay() {
       <div class="kpi net"><span>實發</span><b class="num">${money(r.net)}</b></div>
     </div>
   </div>
+  ${rec && rec.lock ? (() => { const L = rec.lock, live = calcLive(emp, st.month), t = new Date(L.at);
+    return `<div class="lockbar"><span class="chip lock">已鎖定</span><span>${t.getFullYear() - 1911}/${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')} 鎖定${L.by ? `（${esc(L.by)}）` : ''}，實發 <b class="num">${money(L.net)}</b> 元。這個月改用鎖定當時的員工資料、班表與規則計算，出勤和加扣項不能修改。</span>
+      ${live.net !== r.net ? `<span class="drift">若解除鎖定，依目前設定會變成 ${money(live.net)} 元（${live.net > r.net ? '+' : ''}${money(live.net - r.net)}）</span>` : ''}
+      <button type="button" class="btn small ${st.del === 'unlock' ? 'danger' : ''}" data-act="unlockm" data-keep="1">${st.del === 'unlock' ? '再按一次確認解除鎖定' : '解除鎖定'}</button></div>`; })() : ''}
   ${flagHtml}
-  ${(() => { if (!rec || rec.format !== 'home' || !rec.typical || !rec.typical.in) return '';
+  ${(() => { if (!rec || rec.lock || rec.format !== 'home' || !rec.typical || !rec.typical.in) return '';
     const t = rec.typical, v = P.schedFor(emp, st.month + '-01', st.settings);
     const same = t.in === v.start && (t.ls || v.ls) === v.ls && (t.le || v.le) === v.le && (t.b1s || '') === (v.b1s || '') && (t.b1e || '') === (v.b1e || '') && t.out === v.end;
     if (same) return '';
@@ -1219,7 +1254,7 @@ function viewPay() {
     <div class="drop" id="drop" hidden></div>
     <div class="tscroll">${dayTable(emp, rec, r)}</div>
     ${rec && rec.format === 'home' ? '<p class="hint" style="margin-top:6px">本月是在家版打卡表：依每天實際的上班、午休、外出、下班時間計算工時；加班以表上的加班開始／結束為準。滑鼠移到 ⓘ 可看當天的午休、外出與出差。</p>' : ''}
-    <div class="legend"><span>外勤：佈展、出差等，不計遲到</span><span>供餐：公司已支付餐費，不發餐費</span><span>補休：勞工選擇以補休代替加班費（§32-1）</span><span>休息：加班中的休息分鐘，可填 90 或 1:30</span></div>
+    <div class="legend"><span>外勤：佈展、出差等，不計遲到</span><span>供餐：公司已支付餐費，不發餐費</span><span>補休：勞工選擇以補休代替加班費（§32-1）</span><span>類型：點選可依勞資協議把工作日與休息日對調（例如週六上班、換週一休），只影響當天</span><span>休息：加班中的休息分鐘，可填 90 或 1:30</span></div>
   </section>
   ${tripPanel(emp, rec, r)}
   <section class="panel">
@@ -1238,7 +1273,7 @@ function viewPay() {
     <div class="helper"><span>雇主負擔（不從薪資扣）：</span><span class="employer">勞保 <b>${money(r.employer.labor)}</b> 健保 <b>${money(r.employer.health)}</b> 勞退 ${S.pensionEr}% <b>${money(r.employer.pension)}</b> 合計 <b>${money(r.employer.labor + r.employer.health + r.employer.pension)}</b></span></div>
   </section>
   <section class="panel">
-    <div class="ph"><h2>薪資單</h2><div class="acts"><button type="button" class="btn small" data-act="xone">匯出 Excel</button><button type="button" class="btn small" data-act="xonepdf">匯出 PDF</button></div></div>
+    <div class="ph"><h2>薪資單</h2><div class="acts">${rec && !rec.lock ? '<button type="button" class="btn small" data-act="lockm" title="發薪後鎖定，之後改設定不會影響這個月的金額">鎖定本月（已發薪）</button>' : ''}<button type="button" class="btn small" data-act="xone" data-keep="1">匯出 Excel</button><button type="button" class="btn small" data-act="xonepdf" data-keep="1">匯出 PDF</button></div></div>
     <label class="note-edit" for="slipNote">薪資單備註<span class="hint">會印在薪資單最下方，Excel、PDF 也會帶出；可換行</span>
       <textarea class="fi" id="slipNote" rows="2" data-f="note" placeholder="例如：10 月起調整專業加給；代墊款明細另附">${esc((rec && rec.note) || '')}</textarea></label>
     <div class="slip-wrap"><div class="slip-inner">${slip(emp, r)}</div></div>
@@ -1260,7 +1295,9 @@ function dayTable(emp, rec, r) {
     if (d.ls || d.b1s) warns.push(`當天${d.ls ? `午休 ${d.ls}–${d.le || ''}` : ''}${d.b1s ? `${d.ls ? '、' : ''}外出 ${d.b1s}–${d.b1e || ''}` : ''}`);
     return `<tr class="${off ? 'off' : ''}">
       <td class="dt">${md(x.d)}<i>${WK[dw]}</i></td>
-      <td><span class="chip ${x.type}">${typeLbl}</span></td>
+      <td>${(() => { const autoLbl = x.hol ? esc(x.hol) : P.TYPE_NAME[x.autoType || x.type];
+        const sw = x.autoType && x.autoType !== x.type;
+        return `<select class="ti tsel chip ${x.type} ${sw ? 'swapped' : ''}" data-f="day" data-d="${x.d}" data-k="swap" title="依勞資協議調移這一天" aria-label="${x.d} 類型"><option value="">${autoLbl}</option>${(x.autoType || x.type) === 'regular' ? '' : `${(x.autoType || x.type) !== 'work' ? `<option value="work" ${sw && x.type === 'work' ? 'selected' : ''}>調工作日</option>` : ''}${(x.autoType || x.type) !== 'rest' ? `<option value="rest" ${sw && x.type === 'rest' ? 'selected' : ''}>調休息日</option>` : ''}`}</select>`; })()}</td>
       <td>${ti('in')}</td><td>${ti('out')}</td>
       <td class="grp">${ti('os')}</td><td>${ti('oe')}</td>
       <td><input class="ti w40" type="text" inputmode="numeric" value="${d.rest ? esc(d.rest) : ''}" placeholder="0" data-f="day" data-d="${x.d}" data-k="rest" aria-label="${x.d} 休息分鐘"></td>
@@ -1328,9 +1365,9 @@ function viewSum() {
     const r = calc(e, st.month); const has = !!getRec(e.id, st.month);
     const er = r.employer.labor + r.employer.health + r.employer.pension;
     if (has) { T.g += r.gross; T.ot += r.otPay; T.meal += r.mealAmt; T.d += r.ded; T.n += r.net; T.er += er; }
-    return `<tr><td><button type="button" class="btn ghost small" style="color:var(--ink);padding-left:0" data-act="open" data-id="${e.id}">${esc(e.name)}</button></td><td class="num">${has ? P.dur(r.capMin) : '—'}</td><td class="num">${has ? money(r.otPay) : '—'}</td><td class="num">${has ? money(r.mealAmt) : '—'}</td><td class="num">${has ? money(r.gross) : '—'}</td><td class="num">${has ? money(r.ded) : '—'}</td><td class="num net">${has ? money(r.net) : '—'}</td><td class="num">${has ? money(er) : '—'}</td><td>${has && r.flags.length ? `<span class="chip holiday">${r.flags.length} 項提醒</span>` : ''}${has && r.overrides ? ` <span class="chip rest">${r.overrides} 項手動調整</span>` : ''}</td></tr>`;
+    return `<tr><td><button type="button" class="btn ghost small" style="color:var(--ink);padding-left:0" data-act="open" data-id="${e.id}">${esc(e.name)}</button></td><td class="num">${has ? P.dur(r.capMin) : '—'}</td><td class="num">${has ? money(r.otPay) : '—'}</td><td class="num">${has ? money(r.mealAmt) : '—'}</td><td class="num">${has ? money(r.gross) : '—'}</td><td class="num">${has ? money(r.ded) : '—'}</td><td class="num net">${has ? money(r.net) : '—'}</td><td class="num">${has ? money(er) : '—'}</td><td>${has && r.flags.length ? `<span class="chip holiday">${r.flags.length} 項提醒</span>` : ''}${has && r.overrides ? ` <span class="chip rest">${r.overrides} 項手動調整</span>` : ''}${isLocked(e, st.month) ? ' <span class="chip lock">已鎖定</span>' : ''}</td></tr>`;
   }).join('');
-  return `<section class="panel"><div class="ph"><h2>${roc(st.month)}薪資總表</h2><div class="acts"><button type="button" class="btn primary small" data-act="xall">匯出全員 Excel</button><button type="button" class="btn small" data-act="xallpdf">匯出全員 PDF</button></div></div>
+  return `<section class="panel"><div class="ph"><h2>${roc(st.month)}薪資總表</h2><div class="acts">${list.some(e => getRec(e.id, st.month) && !isLocked(e, st.month)) ? '<button type="button" class="btn small" data-act="lockall" title="發薪後鎖定，之後改設定不會影響這個月的金額">鎖定本月全部（已發薪）</button>' : ''}<button type="button" class="btn primary small" data-act="xall">匯出全員 Excel</button><button type="button" class="btn small" data-act="xallpdf">匯出全員 PDF</button></div></div>
   <div class="tscroll"><table class="sum"><thead><tr><th>姓名</th><th>延長工時</th><th>加班費</th><th>餐費</th><th>應支</th><th>應扣</th><th>實發</th><th>雇主負擔</th><th></th></tr></thead><tbody>${rows}
   <tr class="tot"><td>合計</td><td></td><td class="num">${money(T.ot)}</td><td class="num">${money(T.meal)}</td><td class="num">${money(T.g)}</td><td class="num">${money(T.d)}</td><td class="num net">${money(T.n)}</td><td class="num">${money(T.er)}</td><td></td></tr></tbody></table></div>
   <p class="hint" style="margin-top:10px">雇主負擔＝勞保 ${st.settings.laborEr}%、健保 ${st.settings.healthEr}%（含平均眷口 ${st.settings.healthAvgDep}）、勞退 ${st.settings.pensionEr}%；職業災害保險費依公司費率另計。</p></section>${(() => { const R = ptMonthRows(st.month); if (!R.length) return '';
@@ -1363,7 +1400,16 @@ function schedEditor(list, scope) {
   return `<div class="sched ${ext ? 'ext' : ''}">
     <div class="sv-h"><span>生效日</span><span>上班</span><span>午休開始</span><span>${ext ? '午休結束<br>回來工作' : '午休結束'}</span>${ext ? '<span>外出 1</span><span>外出回來 1</span><span>外出 2</span><span>外出回來 2</span>' : ''}<span>下班</span><span>加班起算</span><span>每日正常工時</span><span></span></div>
     ${sorted.map(({ v, i }) => {
-      P.normSched(v); const si = P.schedInfo(v);
+      P.normSched(v);
+      if (ext && v.company) {
+        const co = P.schedFor(null, v.from, st.settings), csi = P.schedInfo(co);
+        const fromInp = `<input class="fi num" type="text" inputmode="numeric" value="${v.from <= '2000-01-01' ? '' : esc(v.from.replace(/-/g, '/'))}" placeholder="${v.from <= '2000-01-01' ? '最早（不限）' : '2026/12/01'}" data-f="sv" data-scope="${scope}" data-i="${i}" data-k="from" aria-label="生效日">`;
+        const isCurCo = JSON.stringify(cur) === JSON.stringify(co) && P.schedList(st.emps[st.sel], st.settings).filter(x => x.from <= todayStr()).sort((a, b) => a.from.localeCompare(b.from)).pop() === v;
+        return `<div class="sv-row co ${isCurCo ? 'cur' : ''}">${fromInp}<span class="co-txt">依公司班表（隨公司班表變動）</span><span class="num">${P.dur(csi.normal)}${isCurCo ? ' <em>目前</em>' : ''}</span>
+          ${list.length > 1 ? `<button type="button" class="btn ghost small" data-act="delsv" data-scope="${scope}" data-i="${i}" aria-label="刪除這個班表">✕</button>` : '<span></span>'}
+          <div class="sv-segs"><label class="chk sv-co"><input type="checkbox" checked data-f="sv" data-scope="${scope}" data-i="${i}" data-k="company">這段期間改用公司班表</label>・目前公司班表：${esc(P.schedLabel(co))}</div></div>`;
+      }
+      const si = P.schedInfo(v);
       const inp = (k, w) => k === 'from'
         ? `<input class="fi num" type="text" inputmode="numeric" value="${v.from <= '2000-01-01' ? '' : esc(v.from.replace(/-/g, '/'))}" placeholder="${v.from <= '2000-01-01' ? '最早（不限）' : '2026/12/01'}" data-f="sv" data-scope="${scope}" data-i="${i}" data-k="from" aria-label="生效日，例如 2026/12/01 或 115/12/1">`
         : `<input class="fi num ${w || ''}" type="text" inputmode="numeric" value="${esc(v[k] || '')}" ${w === 'opt' ? 'placeholder="—"' : ''} data-f="sv" data-scope="${scope}" data-i="${i}" data-k="${k}" aria-label="${k}">`;
@@ -1372,11 +1418,12 @@ function schedEditor(list, scope) {
         ${inp('from')}${inp('start')}${inp('ls')}${inp('le')}${ext ? inp('b1s', 'opt') + inp('b1e', 'opt') + inp('b2s', 'opt') + inp('b2e', 'opt') : ''}${inp('end')}${inp('ot')}
         <span class="num ${si.normal > 480 ? 'badtxt' : ''}">${P.dur(si.normal)}${isCur ? ' <em>目前</em>' : ''}</span>
         ${list.length > 1 ? `<button type="button" class="btn ghost small" data-act="delsv" data-scope="${scope}" data-i="${i}" aria-label="刪除這個班表">✕</button>` : '<span></span>'}
-        ${ext ? `<div class="sv-segs">工作時段：${esc(P.schedLabel(v))}（共 ${P.dur(si.normal)}）・${esc(v.ot)} 以後算加班</div>` : ''}
+        ${ext ? `<div class="sv-segs">工作時段：${esc(P.schedLabel(v))}（共 ${P.dur(si.normal)}）・${esc(v.ot)} 以後算加班<label class="chk sv-co"><input type="checkbox" data-f="sv" data-scope="${scope}" data-i="${i}" data-k="company">這段期間改用公司班表</label></div>` : ''}
         ${si.warn.length ? `<ul class="sv-warn">${si.warn.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
       </div>`;
     }).join('')}
     <button type="button" class="btn small" data-act="addsv" data-scope="${scope}">＋新增班表（設定新的生效日）</button>
+    ${ext ? '<p class="hint">要從某天起改回公司班表：按「新增班表」填生效日，勾選「這段期間改用公司班表」，之前的月份不受影響。</p>' : '<p class="hint">要調整上班時間：按「新增班表」填生效日（例如 2026/12/01），不要直接改舊的那一筆，之前月份的計算才不會跟著變。</p>'}
     ${ext ? '<p class="hint">下午需要外出的，填「外出」和「外出回來」的時間，外出期間不計薪，最多兩次；不需要就留空。例：上班 09:00、午休 12:00–13:30、外出 17:30、外出回來 18:30、下班 19:30，工作時段 09:00–12:00、13:30–17:30、18:30–19:30，每天 8 小時，19:30 以後算加班。</p>' : ''}
   </div>`;
 }
@@ -1396,7 +1443,7 @@ function viewEmp() {
   const emp = st.emps[st.sel];
   if (isPT(emp)) return viewPTEmp(emp);
   const body = !emp ? `<section class="panel"><div class="empty"><h2>沒有選取員工</h2></div></section>` : (() => {
-    const r = calc(emp, st.month);
+    const r = calcLive(emp, st.month);
     const f = (k, label, type = 'text', extra = '') => `<label>${label}<input class="fi ${type === 'number' ? 'num' : ''}" type="${type}" value="${esc(emp[k] ?? '')}" data-f="emp" data-k="${k}" ${extra}></label>`;
     return `<section class="panel"><div class="ph"><h2>${esc(emp.name)}<small>基本資料</small></h2>
       <div class="acts"><button type="button" class="btn small ${st.del === emp.id ? 'danger' : ''}" data-act="delemp">${st.del === emp.id ? '再按一次確認刪除（含所有月份）' : '刪除員工'}</button></div></div>
@@ -1412,6 +1459,7 @@ function viewEmp() {
         <label><input type="radio" name="smode" value="company" ${emp.schedMode !== 'custom' ? 'checked' : ''} data-f="emp" data-k="schedMode">依公司班表</label>
         <label><input type="radio" name="smode" value="custom" ${emp.schedMode === 'custom' ? 'checked' : ''} data-f="emp" data-k="schedMode">個人自訂班表</label>
       </div>
+      <p class="hint" style="margin:-4px 0 12px">這兩個選項切換時會套用到所有月份（已鎖定的月份除外）。只想從某天起改，請用下方「新增班表」並設定生效日。</p>
       ${weekEditor(emp)}
       ${emp.schedMode === 'custom' ? schedEditor(emp.scheds, 'emp') : `<p class="hint">目前公司班表：${esc(P.schedLabel(P.schedFor(null, todayStr(), st.settings)))}。到「規則設定」可修改或新增生效日。</p>`}
     </section>
@@ -1774,6 +1822,9 @@ document.addEventListener('click', e => {
     Object.keys(st.months).filter(k => k.startsWith(emp.id + '__')).forEach(k => { delete st.months[k]; removeDoc('months/' + k); });
     delete st.emps[emp.id]; removeDoc('employees/' + emp.id); st.del = null; st.sel = null; pickDefaults(); render(); toast(`已刪除 ${emp.name}`);
   }
+  else if (a === 'lockm') { const emp = st.emps[st.sel]; if (lockMonth(emp, st.month)) { render(); toast(`已鎖定 ${emp.name} ${roc(st.month)}`); } }
+  else if (a === 'unlockm') { const emp = st.emps[st.sel]; if (st.del !== 'unlock') { st.del = 'unlock'; render(); return; } const rec = getRec(emp.id, st.month); delete rec.lock; st.del = null; save(recPath(emp)); render(); toast('已解除鎖定，改用目前的設定計算'); }
+  else if (a === 'lockall') { let n = 0; empList().filter(e => !isPT(e)).forEach(e => { if (lockMonth(e, st.month)) n++; }); render(); toast(`已鎖定 ${roc(st.month)} ${n} 位員工的薪資`); }
   else if (a === 'xone') exportOne();
   else if (a === 'logout') signOut(auth);
   else if (a === 'bkout') exportBackup();
@@ -1826,6 +1877,7 @@ document.addEventListener('change', e => {
     const isCo = el.dataset.scope === 'co'; const emp = st.emps[st.sel];
     const list = isCo ? st.settings.schedules : emp.scheds; const v = list[+el.dataset.i]; const k = el.dataset.k;
     if (k === 'from') { const d = parseDate(val); if (!d) { toast('生效日請填 2026/12/01 或民國 115/12/1'); render(); return; } v.from = d; }
+    else if (k === 'company') { if (val) v.company = true; else { delete v.company; const co = P.schedFor(null, v.from, st.settings); ['start', 'ls', 'le', 'end', 'ot'].forEach(x => { if (!v[x]) v[x] = co[x]; }); } save('employees/' + emp.id); render(); return; }
     else {
       const t = normTime(val);
       if (t === '' && /^b[12][se]$/.test(k)) delete v[k];
@@ -1909,6 +1961,7 @@ async function importFiles(files) {
         } else emp.schedMode = 'company';
         st.emps[emp.id] = emp; save('employees/' + emp.id);
       }
+      if ((getRec(emp.id, parsed.month) || {}).lock) { fail.push(`${emp.name} ${roc(parsed.month)} 已鎖定，未匯入（要更新請先解除鎖定）`); continue; }
       const rec = ensureRec(emp.id, parsed.month); rec.days = parsed.days;
       rec.format = parsed.home ? 'home' : 'office';
       if (parsed.home) { rec.tripCfg = Object.assign({}, rec.tripCfg || {}, Object.fromEntries(Object.entries(parsed.tripCfg || {}).filter(([, v]) => v != null))); rec.tripSrc = parsed.tripSrc || null; rec.typical = parsed.typical || null; }
