@@ -301,6 +301,10 @@ table.pt.trip th:nth-child(1){width:60px}table.pt.trip th:nth-child(4),table.pt.
 .lockbar .drift{color:var(--warn)}
 .chip.lock{background:var(--sunk);color:var(--ink);border:1px solid var(--line)}
 .ti.seg2{margin-top:3px;border:1px dashed var(--line)}
+table.days td.oecell{position:relative;overflow:visible}
+.add2{position:absolute;right:-9px;top:50%;transform:translateY(-50%);width:18px;height:18px;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--surface);color:var(--accent);font-size:12px;line-height:1;cursor:pointer;opacity:0;z-index:1}
+table.days tr:hover .add2,.add2:focus-visible{opacity:1}
+@media (hover:none){.add2{opacity:.6}}
 table.days th small{font-weight:400;font-size:10.5px}
 @media (prefers-reduced-motion:no-preference){.who,.btn{transition:background .15s,border-color .15s}}
 </style>
@@ -318,7 +322,7 @@ table.days th small{font-weight:400;font-size:10.5px}
 </section>
 <div class="wrap" id="appView" hidden>
   <header class="top">
-    <div class="brand"><h1>圖威薪資</h1><small>依勞動基準法計算・版本 2026-12-06</small></div>
+    <div class="brand"><h1>圖威薪資</h1><small>依勞動基準法計算・版本 2026-12-07</small></div>
     <div class="month" aria-label="薪資月份">
       <button type="button" data-act="mprev" aria-label="上個月">‹</button>
       <b id="mlabel" class="num">—</b>
@@ -1266,11 +1270,11 @@ function viewPay() {
     return `<div class="suggest"><span>本月打卡表最常見的時段是 <b>${esc(lbl)}</b>，和目前班表 ${esc(P.schedLabel(v))} 不同，遲到早退會依班表計算。</span><button type="button" class="btn small primary" data-act="applytyp">套用為 ${+st.month.slice(5)}/1 起的個人班表</button></div>`; })()}
   <section class="panel">
     <div class="ph"><h2>每日出勤<small>${rec ? '可直接修改，離開欄位即重新計算' : '本月尚無紀錄，可匯入打卡表或直接填寫'}</small></h2>
-      <div class="acts"><button type="button" class="btn small" data-act="fillstd">空白工作日填入班表</button><button type="button" class="btn small" data-act="import">匯入打卡表</button>${st.seg2 || Object.values((rec && rec.days) || {}).some(x => x && (x.os2 || x.oe2)) ? '' : '<button type="button" class="btn small" data-act="seg2" title="有人先加班、離開後再回來加班時使用">＋第二段加班欄</button>'}${rec ? `<button type="button" class="btn small ${st.del === 'delmonth' ? 'danger' : ''}" data-act="delmonth" title="刪除這位員工這個月的出勤、加扣項與備註">${st.del === 'delmonth' ? '再按一次確認刪除本月紀錄' : '刪除本月紀錄'}</button>` : ''}</div></div>
+      <div class="acts"><button type="button" class="btn small" data-act="fillstd">空白工作日填入班表</button><button type="button" class="btn small" data-act="import">匯入打卡表</button>${rec ? `<button type="button" class="btn small ${st.del === 'delmonth' ? 'danger' : ''}" data-act="delmonth" title="刪除這位員工這個月的出勤、加扣項與備註">${st.del === 'delmonth' ? '再按一次確認刪除本月紀錄' : '刪除本月紀錄'}</button>` : ''}</div></div>
     <div class="drop" id="drop" hidden></div>
     <div class="tscroll">${dayTable(emp, rec, r)}</div>
     ${rec && rec.format === 'home' ? '<p class="hint" style="margin-top:6px">本月打卡表有記錄每天的午休／外出時間：依每天實際的上班、午休、外出、下班時間計算工時；加班以表上的加班開始／結束（含第二段）為準。滑鼠移到 ⓘ 可看當天的午休、外出與出差。</p>' : ''}
-    <div class="legend"><span>外勤：佈展、出差等，不計遲到</span><span>供餐：公司已支付餐費，不發餐費</span><span>補休：勞工選擇以補休代替加班費（§32-1）</span><span>類型：點選可依勞資協議把工作日與休息日對調（例如週六上班、換週一休），只影響當天</span><span>休息：加班中的休息分鐘，可填 90 或 1:30</span><span>第二段加班：先加班、離開後再回來加班，填在加班起迄下方的虛線欄，中間離開的時間不算</span></div>
+    <div class="legend"><span>外勤：佈展、出差等，不計遲到</span><span>供餐：公司已支付餐費，不發餐費</span><span>補休：勞工選擇以補休代替加班費（§32-1）</span><span>類型：點選可依勞資協議把工作日與休息日對調（例如週六上班、換週一休），只影響當天</span><span>休息：加班中的休息分鐘，可填 90 或 1:30</span><span>第二段加班：先加班、離開後再回來加班，滑鼠移到該列按「加班迄」旁的 ＋ 新增，中間離開的時間不算</span></div>
   </section>
   ${tripPanel(emp, rec, r)}
   <section class="panel">
@@ -1299,7 +1303,9 @@ function viewPay() {
 
 function dayTable(emp, rec, r) {
   const days = (rec && rec.days) || {};
-  const seg2On = st.seg2 || Object.values(days).some(x => x && (x.os2 || x.oe2));
+  st.seg2Days = st.seg2Days || new Set();
+  const has2 = (d, x) => !!(x && (x.os2 || x.oe2)) || st.seg2Days.has(d);
+  const seg2On = Object.entries(days).some(([d, x]) => has2(d, x)) || [...st.seg2Days].some(d => d.startsWith(st.month));
   const leaves = Object.keys(P.LEAVES);
   const rows = r.rows.map(x => {
     const d = days[x.d] || {}; const dw = P.dow(x.d); const off = x.type !== 'work';
@@ -1316,7 +1322,7 @@ function dayTable(emp, rec, r) {
         const sw = x.autoType && x.autoType !== x.type;
         return `<select class="ti tsel chip ${x.type} ${sw ? 'swapped' : ''}" data-f="day" data-d="${x.d}" data-k="swap" title="依勞資協議調移這一天" aria-label="${x.d} 類型"><option value="">${autoLbl}</option>${(x.autoType || x.type) === 'regular' ? '' : `${(x.autoType || x.type) !== 'work' ? `<option value="work" ${sw && x.type === 'work' ? 'selected' : ''}>調工作日</option>` : ''}${(x.autoType || x.type) !== 'rest' ? `<option value="rest" ${sw && x.type === 'rest' ? 'selected' : ''}>調休息日</option>` : ''}`}</select>`; })()}</td>
       <td>${ti('in')}</td><td>${ti('out')}</td>
-      <td class="grp">${ti('os')}${seg2On ? ti('os2', 'seg2') : ''}</td><td>${ti('oe')}${seg2On ? ti('oe2', 'seg2') : ''}</td>
+      <td class="grp">${ti('os')}${has2(x.d, d) ? ti('os2', 'seg2') : ''}</td><td class="oecell">${ti('oe')}${has2(x.d, d) ? ti('oe2', 'seg2') : `<button type="button" class="add2" data-act="seg2day" data-d="${x.d}" title="新增這天的第二段加班（先加班、離開後再回來加班）" aria-label="${x.d} 新增第二段加班">＋</button>`}</td>
       <td><input class="ti w40" type="text" inputmode="numeric" value="${d.rest ? esc(d.rest) : ''}" placeholder="0" data-f="day" data-d="${x.d}" data-k="rest" aria-label="${x.d} 休息分鐘"></td>
       <td class="grp"><select class="ti" data-f="day" data-d="${x.d}" data-k="leave" aria-label="${x.d} 假別"><option value="">—</option>${leaves.map(l => `<option ${d.leave === l ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
       <td><input class="ti w40" type="text" inputmode="decimal" value="${d.leave ? esc(d.leaveH ?? 8) : ''}" ${d.leave ? '' : 'disabled'} data-f="day" data-d="${x.d}" data-k="leaveH" aria-label="${x.d} 請假時數"></td>
@@ -1841,7 +1847,7 @@ document.addEventListener('click', e => {
     Object.keys(st.months).filter(k => k.startsWith(emp.id + '__')).forEach(k => { delete st.months[k]; removeDoc('months/' + k); });
     delete st.emps[emp.id]; removeDoc('employees/' + emp.id); st.del = null; st.sel = null; pickDefaults(); render(); toast(`已刪除 ${emp.name}`);
   }
-  else if (a === 'seg2') { st.seg2 = true; render(); }
+  else if (a === 'seg2day') { st.seg2Days = st.seg2Days || new Set(); st.seg2Days.add(b.dataset.d); render(); const el = document.querySelector(`[data-f="day"][data-d="${b.dataset.d}"][data-k="os2"]`); if (el) el.focus(); }
   else if (a === 'delmonth') {
     const emp = st.emps[st.sel]; const key = recKey(emp.id, st.month); const rec = st.months[key]; if (!rec) return;
     if (rec.lock) { toast('這個月已鎖定，請先解除鎖定再刪除'); return; }
@@ -1860,6 +1866,15 @@ document.addEventListener('click', e => {
   else if (a === 'xallpdf') exportPdf(true);
 });
 
+/* 每日出勤的加班欄位用 Tab 依序移動：加班起 → 加班迄 → 第二段起 → 第二段迄 → 休息 */
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Tab') return;
+  const el = e.target; if (!el.dataset || el.dataset.f !== 'day') return;
+  const order = ['os', 'oe', 'os2', 'oe2', 'rest'], k = el.dataset.k, i = order.indexOf(k); if (i < 0) return;
+  const sel = kk => document.querySelector(`[data-f="day"][data-d="${el.dataset.d}"][data-k="${kk}"]`);
+  const step = e.shiftKey ? -1 : 1;
+  for (let j = i + step; j >= 0 && j < order.length; j += step) { const t = sel(order[j]); if (t) { e.preventDefault(); t.focus(); if (t.select) t.select(); return; } }
+});
 document.addEventListener('input', e => {
   if (e.target.id === 'lvD' || e.target.id === 'lvH') { const emp = st.emps[st.sel]; const r = calc(emp, st.month); $('#lvOut').textContent = money((+$('#lvD').value || 0) * r.dayWage + (+$('#lvH').value || 0) * r.R); }
 });
@@ -1876,6 +1891,7 @@ document.addEventListener('change', e => {
     else if (k === 'leave') { if (val) { d.leave = val; if (d.leaveH == null) d.leaveH = 8; } else { delete d.leave; delete d.leaveH; } }
     else if (typeof val === 'boolean') { if (val) d[k] = true; else delete d[k]; }
     else { if (val.trim()) d[k] = val.trim(); else delete d[k]; }
+    if ((k === 'os2' || k === 'oe2') && !d.os2 && !d.oe2 && st.seg2Days) st.seg2Days.delete(el.dataset.d);
     if (!Object.keys(d).length) delete rec.days[el.dataset.d];
     save(recPath(emp));
   } else if (f === 'ovr') {
